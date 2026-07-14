@@ -1,0 +1,34 @@
+services:
+  redis:
+    ports: !reset []
+
+  api-gateway:
+    ports: !reset []
+
+  bff:
+    ports: !reset []
+    environment:
+      SSG_REBUILD_ENABLED: ${SSG_REBUILD_ENABLED:-true}
+
+  blog-web:
+    ports:
+      - '80:80'
+
+  ssg-rebuilder:
+    image: docker:24-cli
+    restart: unless-stopped
+    depends_on:
+      redis:
+        condition: service_healthy
+      bff:
+        condition: service_healthy
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - .:/workspace
+    working_dir: /workspace
+    environment:
+      REDIS_URL: redis://redis:6379
+      SSG_REBUILD_DEBOUNCE_SECONDS: ${SSG_REBUILD_DEBOUNCE_SECONDS:-10}
+      COMPOSE_PROJECT_NAME: ${COMPOSE_PROJECT_NAME:-masterthesis}
+      ROOT: /workspace
+    entrypoint: ['/bin/sh', '/workspace/deploy/gcp/ssg-rebuilder.sh']

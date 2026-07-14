@@ -1,0 +1,30 @@
+{
+  "name": "master-thesis",
+  "private": true,
+  "workspaces": [
+    "apps/*",
+    "packages/*",
+    "services/*"
+  ],
+  "scripts": {
+    "dev": "npm run dev -w blog-web",
+    "dev:gateway": "npm run dev -w api-gateway",
+    "dev:bff": "npm run dev -w bff",
+    "dev:stack": "run-p dev:gateway dev:bff dev",
+    "build": "npm run build -w blog-web",
+    "preview": "npm run preview -w blog-web",
+    "type-check": "run-p type-check:*",
+    "type-check:web": "npm run type-check -w blog-web",
+    "type-check:gateway": "npm run type-check -w api-gateway",
+    "type-check:bff": "npm run type-check -w bff",
+    "docker:build": "docker compose build",
+    "docker:up": "docker compose up -d",
+    "docker:down": "docker compose down",
+    "docker:prod": "docker compose -f docker-compose.yml -f docker-compose.prod.yml up --build -d",
+    "healthcheck": "bash deploy/gcp/healthcheck.sh",
+    "healthcheck:local": "bash deploy/gcp/healthcheck.sh http://localhost:8080"
+  },
+  "devDependencies": {
+    "npm-run-all2": "^8.0.4"
+  }
+}

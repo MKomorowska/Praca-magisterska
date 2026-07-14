@@ -1,0 +1,102 @@
+services:
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    ports:
+      - '6379:6379'
+    healthcheck:
+      test: [ 'CMD', 'redis-cli', 'ping' ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  api-gateway:
+    build:
+      context: .
+      dockerfile: services/api-gateway/Dockerfile
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      GATEWAY_PORT: 3001
+      STORYBLOK_TOKEN: ${STORYBLOK_TOKEN}
+      CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost:8080}
+    ports:
+      - '3001:3001'
+    healthcheck:
+      test: [ 'CMD', 'node', '-e', "fetch('http://127.0.0.1:3001/health').then((r)=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))" ]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
+  bff:
+    build:
+      context: .
+      dockerfile: services/bff/Dockerfile
+    restart: unless-stopped
+    env_file: .env
+    depends_on:
+      redis:
+        condition: service_healthy
+    environment:
+      BFF_PORT: 3002
+      STORYBLOK_TOKEN: ${STORYBLOK_TOKEN}
+      STORYBLOK_VERSION: ${STORYBLOK_VERSION:-published}
+      CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost:8080}
+      REDIS_URL: redis://redis:6379
+      WEBHOOK_SECRET: ${WEBHOOK_SECRET:-}
+      SSG_REBUILD_ENABLED: ${SSG_REBUILD_ENABLED:-false}
+    ports:
+      - '3002:3002'
+    healthcheck:
+      test: [ 'CMD', 'node', '-e', "fetch('http://127.0.0.1:3002/health').then((r)=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))" ]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+  blog-web-ssg:
+    build:
+      context: .
+      dockerfile: apps/blog-web/Dockerfile
+      target: ssg-deps
+    env_file: .env
+    environment:
+      VITE_STORYBLOK_VERSION: ${VITE_STORYBLOK_VERSION:-published}
+      VITE_SSG_BUILD_ALL_INTEGRATIONS: "1"
+      VITE_SSG_BUILD_GATEWAY_URL: http://api-gateway:3001
+      VITE_SSG_BUILD_BFF_URL: http://bff:3002
+      VITE_API_GATEWAY_URL: /api-gateway
+      VITE_BFF_URL: /api-bff
+    depends_on:
+      api-gateway:
+        condition: service_healthy
+      bff:
+        condition: service_healthy
+    volumes:
+      - ./.cache/ssg-dist:/app/apps/blog-web/dist
+    command: [ 'npm', 'run', 'build', '-w', 'blog-web' ]
+    profiles:
+      - ssg-build
+
+  blog-web:
+    image: ${COMPOSE_PROJECT_NAME:-masterthesis}-blog-web
+    build:
+      context: .
+      dockerfile: apps/blog-web/Dockerfile
+      args:
+        VITE_STORYBLOK_DELIVERY_API_TOKEN: ${VITE_STORYBLOK_DELIVERY_API_TOKEN}
+        VITE_STORYBLOK_VERSION: ${VITE_STORYBLOK_VERSION:-published}
+        VITE_API_GATEWAY_URL: /api-gateway
+        VITE_BFF_URL: /api-bff
+        VITE_SSG_BUILD_ALL_INTEGRATIONS: ${VITE_SSG_BUILD_ALL_INTEGRATIONS:-0}
+        VITE_SSG_BUILD_GATEWAY_URL: ${VITE_SSG_BUILD_GATEWAY_URL:-}
+        VITE_SSG_BUILD_BFF_URL: ${VITE_SSG_BUILD_BFF_URL:-}
+    restart: unless-stopped
+    depends_on:
+      api-gateway:
+        condition: service_healthy
+      bff:
+        condition: service_healthy
+    ports:
+      - '8080:80'
